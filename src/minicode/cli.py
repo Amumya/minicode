@@ -420,7 +420,9 @@ def cmd_dev(args) -> int:
     else:
         print("Redis: 没启用（用内存存储 —— 服务重启后历史会丢）")
 
-    app = create_app(default_workspace=args.workspace, token=args.token,
+    workspace = Path(args.workspace or _default_workspace()).resolve()
+    workspace.mkdir(parents=True, exist_ok=True)
+    app = create_app(default_workspace=workspace, token=args.token,
                               reconcile_stale=True)
     print(f"服务: http://{args.host}:{args.port}/")
     if args.token:
@@ -436,7 +438,7 @@ def cmd_dev(args) -> int:
                 app,
                 host=args.host,
                 port=args.port,
-                workspace=args.workspace,
+                workspace=workspace,
                 mode=args.mode,
             )
 
@@ -566,8 +568,10 @@ def cmd_serve(args) -> int:
     from minicode.service import create_app
 
     redis_proc, _ = _ensure_persistent_store(_repo_root(), args.no_redis)
+    workspace = Path(args.workspace or _default_workspace()).resolve()
+    workspace.mkdir(parents=True, exist_ok=True)
     try:
-        app = create_app(default_workspace=args.workspace, token=args.token,
+        app = create_app(default_workspace=workspace, token=args.token,
                               reconcile_stale=True)
         if args.token:
             print("访问令牌已启用：浏览器界面里需要填同一个令牌")
