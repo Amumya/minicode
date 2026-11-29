@@ -96,9 +96,6 @@ def is_usable_workspace(path: str) -> bool:
     low = (path or "").lower().replace("\\", "/")
     if not low:
         return False
-    # Docker/Linux 下 Redis 可能残留 Windows 的 C:\\... 旧路径，不能当默认候选
-    if os.name != "nt" and len(path) > 1 and path[1] == ":" and path[0].isalpha():
-        return False
     junk = ("pytest-of-", "/tmp/", "appdata/local/temp", "/temp/")
     return not any(token in low for token in junk)
 
