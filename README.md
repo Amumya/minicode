@@ -18,9 +18,9 @@ minicode 是一个**从零实现的多功能 Coding Agent**：工具调用内核
 | 执行治理 | 命令解析、工作区边界、受保护路径、审计事件、取消/超时 | `policy.py` / `hooks.py` / `events.py` |
 | 多代理 | 子代理 `task`、常驻 `team`（成员名册、异步邮箱、冷挂起、上下文复用） | `subagent.py` / `team.py` |
 | 产品层 | FastAPI + SSE + Redis/内存双存储 + PySide6/Edge 桌面端 | `service/` / `web/` / `app_shell.py` |
-| 评测与工程 | 隐藏测试评测、A/B 实验、448 条 Python + 84 条前端测试、CI 三作业 | `eval/` / `tests/` / `.github/` |
+| 评测与工程 | 隐藏测试评测、A/B 实验、448 条 Python + 84 条前端测试、CI 五作业 | `eval/` / `tests/` / `.github/` |
 
-当前包含 **448 条 Python 测试、84 条前端测试和 94 项界面链路检查**，CI 三个作业全部通过。
+当前包含 **448 条 Python 测试、84 条前端测试和 94 项界面链路检查**，CI 五个作业全部通过。
 项目对“权限判定、上下文压缩、多代理、中断恢复”等关键结论都保留了可复现实验记录（`eval/runs/`
 与 `docs/取舍与证据.md`）。每一层都能单独读、单独改、单独验证，也可以按层拆走复用。
 
@@ -117,7 +117,7 @@ JSON。工具参数、输出和元数据默认折叠，展开时再渲染；视�
 | 任务清单 | `todo_write`，支持 `blockedBy` 依赖与环检测 | CLI `--plan`，界面“计划” |
 | 技能 | `skills/*/SKILL.md`，目录进入系统提示词，正文按需加载 | CLI `--skills`，界面“技能” |
 | 任务图 | 创建、认领、完成并报告解锁关系；服务端按会话隔离，followup 共享，删会话一起清理 | CLI `--tasks`，界面“任务图” |
-| 长期记忆 | `remember / recall / forget`，JSONL 存储，按相关度注入 | CLI `--memory`，界面“记忆” |
+| 长期记忆 | `remember / recall / forget`，JSONL 存储；指纹 + Jaccard 召回 + 模型裁决三层判重，按相关度注入 | CLI `--memory`，界面“记忆” |
 | MCP | 外部 stdio server 工具，默认关闭，白名单与运行时二次校验 | CLI `--mcp`，界面“MCP” |
 | 子代理 | 独立上下文执行子任务，仅返回结论 | CLI `--subagent`，界面“子代理” |
 | 编队 | `team` 工具：常驻成员名册、`send` 异步派发、`wait`/`inbox` 收结果、`list`/`history` 查状态；成员回复后冷挂起 | CLI `--team`，界面“编队工具”，顶栏“编队”视图 |
@@ -145,8 +145,16 @@ JSON。工具参数、输出和元数据默认折叠，展开时再渲染；视�
 
 ### 记忆
 
-长期记忆保存在 `<workspace>/.minicode/memory.jsonl`，每行一条 JSON，同一内容去重，
-单工作区上限 200 条。注入系统提示词时按与当前任务的相关度选择，最多 8 条、1200 字符。
+长期记忆保存在 `<workspace>/.minicode/memory.jsonl`，每行一条 JSON，单工作区上限 200 条；
+注入系统提示词时按与当前任务的相关度选择，最多 8 条、1200 字符。
+
+写入走三层判重：
+
+1. **严格指纹**：归一化文本 sha1 相同，直接合并标签；
+2. **Jaccard 召回**：字符二元组取 top-3 候选；≥0.9 直接判重，≥0.05 交给模型；
+3. **模型裁决**：只输出 `same / replace / different / skip`；`replace` 用新文本覆盖旧条目，`skip` 不写不改。没有可用 judge 时保守新增。
+
+模型裁决复用本轮 provider；真实 `AnthropicProvider` 只有 `stream()`，judge 会自动回退。
 
 ### MCP
 
@@ -315,7 +323,7 @@ PySide6 约 350MB，仅运行命令行时无需安装。
 | Python 测试 | 448 条 | `pytest`（无需 API key） |
 | 前端逻辑测试 | 84 条 | `npm --prefix web test` |
 | 界面链路检查 | 94 项 | `node web/uicheck.mjs` |
-| CI | 3 个作业：Python 3.11 / 3.12 / 前端 | `.github/workflows/ci.yml` |
+| CI | 5 个作业：Python 3.11 / 3.12 / Windows / 打包 / 前端 | `.github/workflows/ci.yml` |
 
 运行环境：Python 3.11+，本地开发使用 3.12；Node.js 仅用于前端开发与构建。
 
@@ -349,6 +357,10 @@ curl.exe -sN http://127.0.0.1:8765/runs/<run_id>/events
 记忆默认启用；前端固定使用 `max_steps=0`（不设步数上限），不提供步数修改入口。
 CLI 与 HTTP API 仍可通过 `max_steps` 显式设置；子代理默认 64 步。
 
+默认工作区是 `<repo>/workspace`，可用 `--workspace` 或 `MINICODE_WORKSPACE` 覆盖。
+服务端任务图按会话根隔离，followup 共享同一张图，删除会话会清理对应任务目录。
+前端只采用仍然存在的保存工作区；Redis 里历史遗留的失效路径不会自动成为默认。
+
 ### 访问令牌
 
 服务默认无鉴权，仅监听 `127.0.0.1`。启用令牌：
@@ -377,6 +389,8 @@ minicode serve --port 8765
 ```
 
 `.env` 会在选择存储前加载；真实系统环境变量优先。没有 `MINICODE_REDIS_URL` 时才启动仓库里的便携 Redis。
+
+注意：`RedisStore` 默认给 run / events / checkpoint / 索引设置 24 小时 TTL。过期数据会从内存消失，但旧命令仍可能留在 AOF 中，直到 AOF rewrite；AOF 文件大小不等于当前可见历史。
 
 接入 Redis 后，进程重启仍保留 run 与历史事件，可继续执行未完成任务：
 
