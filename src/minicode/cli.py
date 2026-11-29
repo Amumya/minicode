@@ -305,13 +305,15 @@ def cmd_run(args, provider_factory=None) -> int:
 
 
 
-def _ensure_persistent_store(root: Path, no_redis: bool):
+def _ensure_persistent_store(root: Path, no_redis: bool, workspace: Path | None = None):
     """让 app/serve 默认用仓库里的便携 Redis（历史持久化）。
 
     返回 (自己起的 redis 进程, url)；已经有外部 MINICODE_REDIS_URL 时不启动新进程。
+    .env 里的 MINICODE_REDIS_URL 也会被识别；真实环境变量优先级更高。
     """
     from minicode import dev
 
+    _load_cli_env(workspace)
     if no_redis:
         os.environ.pop("MINICODE_REDIS_URL", None)
         print("存储: 内存（--no-redis，重新打开后历史会丢）")
@@ -336,15 +338,15 @@ def cmd_app(args) -> int:
     from minicode.app_shell import run_app
     from minicode.service import create_app
 
+    workspace = Path(args.workspace or _default_workspace()).resolve()
+    workspace.mkdir(parents=True, exist_ok=True)
     if args.dry_run:
         print("存储: （--dry-run 不启动 Redis）")
         redis_proc = None
     else:
-        redis_proc, _ = _ensure_persistent_store(_repo_root(), args.no_redis)
+        redis_proc, _ = _ensure_persistent_store(_repo_root(), args.no_redis, workspace)
 
     try:
-        workspace = Path(args.workspace or _default_workspace()).resolve()
-        workspace.mkdir(parents=True, exist_ok=True)
         server_cmd = [
             sys.executable, "-m", "minicode", "serve",
             "--host", args.host, "--port", str(args.port), "--memory-log",
@@ -372,6 +374,31 @@ def _default_workspace() -> Path:
     workspace = workspace.resolve()
     workspace.mkdir(parents=True, exist_ok=True)
     return workspace
+
+
+def _load_cli_env(workspace: Path | None = None) -> None:
+    """在选择 Redis/初始化服务前先加载 .env。
+
+    顺序：workspace/.env → cwd/.env → 仓库根/.env；真实环境变量优先。
+    这样 MINICODE_REDIS_URL / DEEPSEEK_API_KEY 都可以只写在 .env 里。
+    """
+    from minicode.config import load_env_files
+
+    candidates: list[Path] = []
+    if workspace is not None:
+        candidates.append(workspace / ".env")
+    candidates.extend([Path.cwd() / ".env", _repo_root() / ".env"])
+    seen: set[Path] = set()
+    ordered: list[Path] = []
+    for path in candidates:
+        try:
+            path = path.resolve()
+        except OSError:
+            continue
+        if path not in seen and path.is_file():
+            seen.add(path)
+            ordered.append(path)
+    load_env_files(ordered)
 
 
 def _repo_root() -> Path:
@@ -408,17 +435,27 @@ def cmd_dev(args) -> int:
     if args.build:
         dev.build_frontend(root)
 
-    redis_proc, url = dev.ensure_redis(root, enabled=not args.no_redis)
+    workspace = Path(args.workspace or _default_workspace()).resolve()
+    workspace.mkdir(parents=True, exist_ok=True)
+    _load_cli_env(workspace)
+    external = os.environ.get("MINICODE_REDIS_URL", "").strip()
     if args.no_redis:
-        # 显式清掉：否则外部设置的 MINICODE_REDIS_URL 会让服务照样连 Redis，
-        # 和用户明确要求的内存模式不符
+        # 显式内存模式：优先于 .env 里的外部 Redis
         os.environ.pop("MINICODE_REDIS_URL", None)
-    dev.apply_env(url)
-    if url:
-        state = "（已在运行，直接复用）" if redis_proc is None else "（刚启动）"
-        print(f"Redis: {url} {state}")
+        redis_proc, url = None, None
+        print("Redis: 没启用（--no-redis，用内存存储）")
+    elif external:
+        redis_proc, url = None, external
+        dev.apply_env(url)
+        print(f"Redis: {url}（外部 Redis）")
     else:
-        print("Redis: 没启用（用内存存储 —— 服务重启后历史会丢）")
+        redis_proc, url = dev.ensure_redis(root, enabled=True)
+        dev.apply_env(url)
+        if url:
+            state = "（已在运行，直接复用）" if redis_proc is None else "（刚启动）"
+            print(f"Redis: {url} {state}")
+        else:
+            print("Redis: 没启用（用内存存储 —— 服务重启后历史会丢）")
 
     workspace = Path(args.workspace or _default_workspace()).resolve()
     workspace.mkdir(parents=True, exist_ok=True)
@@ -567,9 +604,9 @@ def cmd_serve(args) -> int:
     from minicode import dev
     from minicode.service import create_app
 
-    redis_proc, _ = _ensure_persistent_store(_repo_root(), args.no_redis)
     workspace = Path(args.workspace or _default_workspace()).resolve()
     workspace.mkdir(parents=True, exist_ok=True)
+    redis_proc, _ = _ensure_persistent_store(_repo_root(), args.no_redis, workspace)
     try:
         app = create_app(default_workspace=workspace, token=args.token,
                               reconcile_stale=True)

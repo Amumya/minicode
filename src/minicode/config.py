@@ -10,6 +10,12 @@ DEFAULT_BASE_URL = "https://api.deepseek.com/anthropic"
 DEFAULT_MODEL = "deepseek-flash"
 
 
+def load_env_files(paths: list[Path]) -> None:
+    """按顺序加载多个 .env；已存在的环境变量优先（dotenv override=False）。"""
+    for path in paths:
+        _load_dotenv(path)
+
+
 def _load_dotenv(path: Path) -> None:
     """有 python-dotenv 就用它，没有就什么都不做。
 

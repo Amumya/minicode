@@ -190,3 +190,39 @@ def test_cmd_serve_defaults_to_persistent_redis(monkeypatch, tmp_path):
     assert calls["applied"] == "redis://127.0.0.1:6380/0"
     assert calls["ran"] is True
     assert calls["stopped"] is True
+
+
+def test_env_file_can_choose_external_redis(tmp_path, monkeypatch):
+    """MINICODE_REDIS_URL 写在 .env 里也能生效，不依赖临时系统环境变量。"""
+    import os
+
+    from minicode.cli import _ensure_persistent_store, _repo_root
+
+    url = "redis://127.0.0.1:6399/0"
+    (tmp_path / ".env").write_text(f"MINICODE_REDIS_URL={url}\n", encoding="utf-8")
+    monkeypatch.delenv("MINICODE_REDIS_URL", raising=False)
+    try:
+        proc, found = _ensure_persistent_store(_repo_root(), False, tmp_path)
+        assert proc is None
+        assert found == url
+        assert os.environ["MINICODE_REDIS_URL"] == url
+    finally:
+        os.environ.pop("MINICODE_REDIS_URL", None)
+
+
+def test_no_redis_wins_over_env_file(tmp_path, monkeypatch):
+    import os
+
+    from minicode.cli import _ensure_persistent_store, _repo_root
+
+    (tmp_path / ".env").write_text(
+        "MINICODE_REDIS_URL=redis://127.0.0.1:6399/0\n", encoding="utf-8"
+    )
+    monkeypatch.delenv("MINICODE_REDIS_URL", raising=False)
+    try:
+        proc, found = _ensure_persistent_store(_repo_root(), True, tmp_path)
+        assert proc is None
+        assert found is None
+        assert "MINICODE_REDIS_URL" not in os.environ
+    finally:
+        os.environ.pop("MINICODE_REDIS_URL", None)
