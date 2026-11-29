@@ -152,6 +152,8 @@ def test_cmd_app_defaults_to_persistent_redis(monkeypatch, tmp_path):
     calls = {}
     monkeypatch.setattr(cli, "_repo_root", lambda: tmp_path)
     monkeypatch.delenv("MINICODE_REDIS_URL", raising=False)
+    # 本机 .env 可能配置外部 Redis；这条测试验证便携 Redis 分支
+    monkeypatch.setattr(cli, "_load_cli_env", lambda *_: None)
     monkeypatch.setattr(dev, "ensure_redis", lambda root: (object(), "redis://127.0.0.1:6380/0"))
     monkeypatch.setattr(dev, "apply_env", lambda url: calls.setdefault("applied", url))
     monkeypatch.setattr(dev, "stop", lambda proc: calls.setdefault("stopped", True))
@@ -180,6 +182,8 @@ def test_cmd_serve_defaults_to_persistent_redis(monkeypatch, tmp_path):
     monkeypatch.setitem(sys.modules, "uvicorn", fake_uvicorn)
     monkeypatch.setattr(cli, "_repo_root", lambda: tmp_path)
     monkeypatch.delenv("MINICODE_REDIS_URL", raising=False)
+    # 本机 .env 可能配置外部 Redis；这条测试验证便携 Redis 分支
+    monkeypatch.setattr(cli, "_load_cli_env", lambda *_: None)
     monkeypatch.setattr(dev, "ensure_redis", lambda root: (object(), "redis://127.0.0.1:6380/0"))
     monkeypatch.setattr(dev, "apply_env", lambda url: calls.setdefault("applied", url))
     monkeypatch.setattr(dev, "stop", lambda proc: calls.setdefault("stopped", True))
