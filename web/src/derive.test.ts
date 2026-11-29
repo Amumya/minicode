@@ -12,6 +12,7 @@ import {
   formatDuration,
   formatUsage,
   latestPlan,
+  pickWorkspace,
   planProgress,
   summarizeUsage,
 } from "./derive.ts";
@@ -220,4 +221,15 @@ test("teamViews 支持常驻成员事件（roster/status/message）", () => {
   assert.equal(teams[0].members[0].ok, true);
   assert.equal(teams[0].members[0].output, "没有高危问题");
   assert.equal(teams[0].members[1].name, "bob");
+});
+
+
+test("pickWorkspace 忽略不存在的旧路径，回到默认工作区", () => {
+  const workspaces = [
+    { path: "C:\\old\\workspace", name: "old", exists: false, is_default: false },
+    { path: "/app/workspace", name: "workspace", exists: true, is_default: true },
+  ];
+  assert.equal(pickWorkspace(workspaces, "C:\\old\\workspace")?.path, "/app/workspace");
+  assert.equal(pickWorkspace(workspaces, "/app/workspace")?.path, "/app/workspace");
+  assert.equal(pickWorkspace(workspaces, null)?.path, "/app/workspace");
 });

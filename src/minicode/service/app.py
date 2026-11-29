@@ -96,6 +96,9 @@ def is_usable_workspace(path: str) -> bool:
     low = (path or "").lower().replace("\\", "/")
     if not low:
         return False
+    # Docker/Linux 下 Redis 可能残留 Windows 的 C:\\... 旧路径，不能当默认候选
+    if os.name != "nt" and len(path) > 1 and path[1] == ":" and path[0].isalpha():
+        return False
     junk = ("pytest-of-", "/tmp/", "appdata/local/temp", "/temp/")
     return not any(token in low for token in junk)
 
@@ -159,9 +162,13 @@ def create_app(
     # --reload 模式下 uvicorn 用 import 字符串重建 app，拿不到参数，
     # 所以默认工作区允许从环境变量来。
     env_workspace = os.environ.get("MINICODE_WORKSPACE", "").strip()
-    base_workspace = Path(
-        default_workspace or env_workspace or (Path.home() / "minicode-workspace")
-    ).resolve()
+    raw_workspace = default_workspace or env_workspace or (Path.home() / "minicode-workspace")
+    # Docker/Linux 上若沿用了 Windows 的旧配置，C:\\... 不能直接 resolve；
+    # 要在 resolve 前识别并回退到当前目录的 workspace。
+    if os.name != "nt" and len(str(raw_workspace)) > 1 and str(raw_workspace)[1] == ":":
+        raw_workspace = Path.cwd() / "workspace"
+    base_workspace = Path(raw_workspace).resolve()
+    base_workspace.mkdir(parents=True, exist_ok=True)
 
     # ---- 访问令牌 ----
     # 设了 MINICODE_TOKEN（或显式传 token）才启用；空 = 不鉴权（默认，配合只监听 127.0.0.1）。

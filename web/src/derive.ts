@@ -392,3 +392,19 @@ export function buildTaskBoard(tasks: TaskItem[]): TaskBoard {
   }
   return board;
 }
+
+
+/** 选左栏工作区：保存的路径必须真实存在；否则回退默认，绝不选 Redis 里的旧失效路径。 */
+export function pickWorkspace<T extends { path: string; exists: boolean; is_default: boolean }>(
+  workspaces: T[],
+  saved: string | null | undefined,
+): T | undefined {
+  if (saved) {
+    const remembered = workspaces.find((w) => w.path === saved && w.exists);
+    if (remembered) return remembered;
+  }
+  return workspaces.find((w) => w.is_default && w.exists)
+    ?? workspaces.find((w) => w.exists)
+    ?? workspaces.find((w) => w.is_default)
+    ?? workspaces[0];
+}
