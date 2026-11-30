@@ -25,6 +25,9 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -56,19 +59,25 @@ class McpError(RuntimeError):
 @dataclass
 class ServerConfig:
     name: str
-    command: str
+    command: str = ""
     args: list[str] = field(default_factory=list)
     env: dict[str, str] = field(default_factory=dict)
     cwd: str | None = None
     enabled: bool = False          # 默认关：配置写错/忘记开不应该默默执行外部代码
     allow: list[str] = field(default_factory=list)   # 枚举白名单，默认拒绝未知工具
     timeout: float = REQUEST_TIMEOUT
+    # 远端 MCP：Streamable HTTP 端点；与 command 二选一。
+    url: str = ""
+    headers: dict[str, str] = field(default_factory=dict)
+
+    def is_remote(self) -> bool:
+        return bool(self.url)
 
     def argv(self) -> list[str]:
-        return [self.command, *self.args]
+        return [self.command, *self.args] if self.command else []
 
     def describe(self) -> str:
-        return " ".join(self.argv())
+        return self.url if self.url else " ".join(self.argv())
 
 
 def config_path(workspace: Path) -> Path:
@@ -101,8 +110,24 @@ def load_servers(workspace: Path, path: Path | None = None) -> list[ServerConfig
             raise McpError(f"server 名字重复：{name}")
         seen.add(name)
         command = str(item.get("command", "")).strip()
-        if not command:
-            raise McpError(f"server {name} 缺少 command")
+        url = str(item.get("url", "")).strip()
+        if not command and not url:
+            raise McpError(f"server {name} 缺少 command 或 url")
+        if command and url:
+            raise McpError(f"server {name} 的 command 和 url 只能选一个")
+        headers = item.get("headers") or {}
+        if not isinstance(headers, dict):
+            raise McpError(f"server {name} 的 headers 应该是对象")
+        if url:
+            parsed = urllib.parse.urlparse(url)
+            if parsed.scheme not in ("http", "https") or not parsed.netloc:
+                raise McpError(f"server {name} 的 url 必须是 http(s) 地址")
+            if args := item.get("args"):
+                raise McpError(f"server {name} 是远端 server，不能有 args")
+            if item.get("env"):
+                raise McpError(f"server {name} 是远端 server，不能有 env")
+            if item.get("cwd"):
+                raise McpError(f"server {name} 是远端 server，不能有 cwd")
         args = item.get("args") or []
         if not isinstance(args, list):
             raise McpError(f"server {name} 的 args 应该是数组")
@@ -125,6 +150,8 @@ def load_servers(workspace: Path, path: Path | None = None) -> list[ServerConfig
             enabled=bool(item.get("enabled", False)),
             allow=[str(t) for t in allow],
             timeout=timeout,
+            url=url,
+            headers={str(k): str(v) for k, v in headers.items()},
         ))
     return servers
 
@@ -201,13 +228,26 @@ class McpClient:
         self._next_id = 1
         self._eof = threading.Event()
         self._threads: list[threading.Thread] = []
+        self._remote = config.is_remote()
+        self._started = False
+        self._session_id = ""
         self.startup_ms = 0.0
         self.last_call_ms = 0.0
 
     # ---------------------------------------------------------------- 生命周期
 
     def start(self) -> None:
-        if self.proc is not None:
+        if self._started:
+            return
+        if self._remote:
+            self._started = True
+            self.mode = "modern"
+            self.protocol_version = MODERN_VERSION
+            started = time.perf_counter()
+            try:
+                self._handshake()
+            finally:
+                self.startup_ms = round((time.perf_counter() - started) * 1000, 1)
             return
         # 子进程是独立 Python：Windows 管道默认 gbk，显式注入 UTF-8
         env = {**os.environ, **(self.config.env or {})}
@@ -241,6 +281,7 @@ class McpClient:
         ]
         for thread in self._threads:
             thread.start()
+        self._started = True
         started = time.perf_counter()
         try:
             self._handshake()
@@ -248,8 +289,13 @@ class McpClient:
             self.startup_ms = round((time.perf_counter() - started) * 1000, 1)
 
     def close(self) -> None:
+        if self._remote:
+            self._close_http_session()
+            self._started = False
+            return
         proc = self.proc
         self.proc = None
+        self._started = False
         if proc is None:
             return
         self._eof.set()
@@ -308,6 +354,9 @@ class McpClient:
     # ---------------------------------------------------------------- 请求/响应
 
     def _write(self, message: dict) -> None:
+        if self._remote:
+            self._http_request(message, timeout=self.config.timeout)
+            return
         proc = self.proc
         if proc is None or proc.stdin is None:
             raise McpError(f"server {self.config.name} 没有在运行")
@@ -334,6 +383,8 @@ class McpClient:
             payload["_meta"] = self._meta()
         if payload:
             message["params"] = payload
+        if self._remote:
+            return self._http_request(message, timeout=timeout or self.config.timeout)
         self._write(message)
 
         deadline = time.perf_counter() + (timeout or self.config.timeout)
@@ -357,6 +408,129 @@ class McpClient:
             if not isinstance(result, dict):
                 raise McpError(f"server {self.config.name} 对 {method} 返回了非法结果：{incoming!r}"[:300])
             return result
+
+    # ---------------------------------------------------------------- HTTP 传输
+
+    def _http_headers(self) -> dict[str, str]:
+        headers = {
+            "Content-Type": "application/json",
+            "Accept": "application/json, text/event-stream",
+            "User-Agent": f"minicode/{__version__}",
+        }
+        headers.update(self.config.headers)
+        if self._session_id:
+            headers["Mcp-Session-Id"] = self._session_id
+        if self.protocol_version:
+            headers["MCP-Protocol-Version"] = self.protocol_version
+        return headers
+
+    def _http_request(self, message: dict, timeout: float | None = None) -> dict | None:
+        """向远端 MCP 发一个 JSON-RPC 请求，处理 JSON / SSE 两种响应。"""
+        request_id = message.get("id")
+        body = json.dumps(message, ensure_ascii=False).encode("utf-8")
+        headers = self._http_headers()
+        if message.get("method") == "initialize":
+            # initialize 本身就是协商版本，不能提前声明新版协议头。
+            headers.pop("MCP-Protocol-Version", None)
+        request = urllib.request.Request(
+            self.config.url,
+            data=body,
+            headers=headers,
+            method="POST",
+        )
+        wait = timeout or self.config.timeout
+        try:
+            with urllib.request.urlopen(request, timeout=wait) as response:
+                sid = response.headers.get("Mcp-Session-Id")
+                if sid:
+                    self._session_id = sid
+                content_type = (response.headers.get("Content-Type") or "").lower()
+                if request_id is None:
+                    response.read()
+                    return None
+                if "text/event-stream" in content_type:
+                    return self._read_sse_response(response, request_id, wait)
+                raw = response.read()
+        except urllib.error.HTTPError as exc:
+            raw = exc.read()
+            text = raw.decode("utf-8", "replace").strip()
+            try:
+                payload = json.loads(text)
+            except ValueError:
+                payload = None
+            if isinstance(payload, dict) and isinstance(payload.get("error"), dict):
+                raise _McpResponseError(payload["error"], str(message.get("method")), self.config.name) from exc
+            self._note_diagnostic(f"HTTP {exc.code}: {text[:400]}")
+            raise McpError(
+                f"远端 MCP {self.config.name} 返回 HTTP {exc.code}: {text[:300] or exc.reason}"
+            ) from exc
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            raise McpError(f"连接远端 MCP {self.config.name} 失败：{exc}") from exc
+
+        try:
+            payload = json.loads(raw.decode("utf-8"))
+        except (ValueError, UnicodeError) as exc:
+            self._note_diagnostic(f"非 JSON 响应：{raw[:300]!r}")
+            raise McpError(f"远端 MCP {self.config.name} 返回了非 JSON 响应") from exc
+        return self._pick_response(payload, request_id, str(message.get("method")))
+
+    def _read_sse_response(self, response, request_id: int, timeout: float) -> dict:
+        """读取 Streamable HTTP 的 SSE 响应，直到拿到对应 id 的 JSON-RPC 消息。"""
+        deadline = time.monotonic() + timeout
+        data_lines: list[str] = []
+        for raw_line in response:
+            if time.monotonic() > deadline:
+                raise McpError(f"远端 MCP {self.config.name} 的 SSE 响应超时")
+            line = raw_line.decode("utf-8", "replace").rstrip("\r\n")
+            if line == "":
+                if not data_lines:
+                    continue
+                payload_text = "\n".join(data_lines)
+                data_lines = []
+                try:
+                    payload = json.loads(payload_text)
+                except ValueError:
+                    continue
+                if isinstance(payload, dict) and payload.get("id") == request_id:
+                    return self._pick_response(payload, request_id, "SSE")
+                continue
+            if line.startswith(":"):
+                continue
+            if line.startswith("data:"):
+                data_lines.append(line[5:].lstrip())
+        raise McpError(f"远端 MCP {self.config.name} 的 SSE 没有返回请求 {request_id} 的结果")
+
+    def _pick_response(self, payload, request_id: int, method: str) -> dict:
+        if isinstance(payload, list):
+            for item in payload:
+                if isinstance(item, dict) and item.get("id") == request_id:
+                    payload = item
+                    break
+        if not isinstance(payload, dict):
+            raise McpError(f"远端 MCP {self.config.name} 对 {method} 返回了非法响应")
+        if "error" in payload:
+            raise _McpResponseError(payload.get("error") or {}, method, self.config.name)
+        result = payload.get("result")
+        if not isinstance(result, dict):
+            raise McpError(f"远端 MCP {self.config.name} 对 {method} 返回了非法结果")
+        return result
+
+    def _close_http_session(self) -> None:
+        if not self._session_id:
+            return
+        request = urllib.request.Request(
+            self.config.url,
+            headers=self._http_headers(),
+            method="DELETE",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=2) as response:
+                response.read()
+        except Exception:  # noqa: BLE001 - 关闭失败不影响主流程
+            pass
+        self._session_id = ""
+
+    # ---------------------------------------------------------------- 进程收尾
 
     def _died_message(self, method: str) -> str:
         tail = self.stderr_tail()
@@ -427,7 +601,7 @@ class McpClient:
         return False
 
     def _ensure_started(self) -> None:
-        if self.proc is None:
+        if not self._started:
             self.start()
 
     # ---------------------------------------------------------------- 能力

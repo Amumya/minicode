@@ -3,17 +3,41 @@
     {
       "name": "filesystem",
       "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-filesystem", "D:\\work\\demo"],
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-filesystem",
+        "D:\\work\\demo"
+      ],
       "enabled": false,
-      "allow": ["read_file", "list_directory"],
+      "allow": [
+        "read_file",
+        "list_directory"
+      ],
       "timeout": 30
     },
     {
       "name": "fixture",
       "command": ".venv\\Scripts\\python.exe",
-      "args": ["tests/fixtures/mcp_echo_server.py"],
+      "args": [
+        "tests/fixtures/mcp_echo_server.py"
+      ],
       "enabled": true,
-      "allow": ["echo", "add"]
+      "allow": [
+        "echo",
+        "add"
+      ]
+    },
+    {
+      "name": "remote-demo",
+      "url": "https://example.com/mcp",
+      "headers": {
+        "Authorization": "Bearer <token>"
+      },
+      "enabled": false,
+      "allow": [
+        "search"
+      ],
+      "timeout": 30
     }
   ]
 }

@@ -18,9 +18,9 @@ minicode 是一个**从零实现的多功能 Coding Agent**：工具调用内核
 | 执行治理 | 命令解析、工作区边界、受保护路径、审计事件、取消/超时 | `policy.py` / `hooks.py` / `events.py` |
 | 多代理 | 子代理 `task`、常驻 `team`（成员名册、异步邮箱、冷挂起、上下文复用） | `subagent.py` / `team.py` |
 | 产品层 | FastAPI + SSE + Redis/内存双存储 + PySide6/Edge 桌面端 | `service/` / `web/` / `app_shell.py` |
-| 评测与工程 | 隐藏测试评测、A/B 实验、448 条 Python + 84 条前端测试、CI 五作业 | `eval/` / `tests/` / `.github/` |
+| 评测与工程 | 隐藏测试评测、A/B 实验、454 条 Python + 84 条前端测试、CI 五作业 | `eval/` / `tests/` / `.github/` |
 
-当前包含 **448 条 Python 测试、84 条前端测试和 94 项界面链路检查**，CI 五个作业全部通过。
+当前包含 **454 条 Python 测试、84 条前端测试和 94 项界面链路检查**，CI 五个作业全部通过。
 项目对“权限判定、上下文压缩、多代理、中断恢复”等关键结论都保留了可复现实验记录（`eval/runs/`
 与 `docs/取舍与证据.md`）。每一层都能单独读、单独改、单独验证，也可以按层拆走复用。
 
@@ -118,7 +118,7 @@ JSON。工具参数、输出和元数据默认折叠，展开时再渲染；视�
 | 技能 | `skills/*/SKILL.md`，目录进入系统提示词，正文按需加载 | CLI `--skills`，界面“技能” |
 | 任务图 | 创建、认领、完成并报告解锁关系；服务端按会话隔离，followup 共享，删会话一起清理 | CLI `--tasks`，界面“任务图” |
 | 长期记忆 | `remember / recall / forget`，JSONL 存储；指纹 + Jaccard 召回 + 模型裁决三层判重，按相关度注入 | CLI `--memory`，界面“记忆” |
-| MCP | 外部 stdio server 工具，默认关闭，白名单与运行时二次校验 | CLI `--mcp`，界面“MCP” |
+| MCP | 外部 stdio / Streamable HTTP server 工具，默认关闭，白名单与运行时二次校验 | CLI `--mcp`，界面“MCP” |
 | 子代理 | 独立上下文执行子任务，仅返回结论 | CLI `--subagent`，界面“子代理” |
 | 编队 | `team` 工具：常驻成员名册、`send` 异步派发、`wait`/`inbox` 收结果、`list`/`history` 查状态；成员回复后冷挂起 | CLI `--team`，界面“编队工具”，顶栏“编队”视图 |
 | 上下文压缩 | 大输出落盘、旧结果截断、消息整对裁剪，行为确定 | CLI `--compact`，界面“压缩” |
@@ -161,8 +161,23 @@ JSON。工具参数、输出和元数据默认折叠，展开时再渲染；视�
 支持两代 MCP 协议：`2026-07-28` 版本无 initialize 握手，每个请求携带 `_meta`；
 `2025-11-25` 及更早版本使用握手式流程。客户端优先尝试新版本，被拒绝后回退旧版本。
 
-当前仅实现 stdio 传输与 tools 能力。配置位于 `<workspace>/.minicode/mcp.json`，默认关闭；
-工具必须通过 `allow` 枚举白名单注册，运行时再次校验。
+支持 stdio 和 Streamable HTTP 两种传输，目前只实现 tools 能力。配置位于
+`<workspace>/.minicode/mcp.json`，默认关闭；工具必须通过 `allow` 枚举白名单注册，运行时再次校验。
+
+远端 server 用 `url` 而不是 `command`，可以带自定义请求头：
+
+```json
+{
+  "name": "remote-demo",
+  "url": "https://example.com/mcp",
+  "headers": {"Authorization": "Bearer <token>"},
+  "enabled": true,
+  "allow": ["search"]
+}
+```
+
+远端走 JSON-RPC POST，兼容 JSON 和 SSE 响应，会保留 `Mcp-Session-Id`；如果服务端只支持旧版，
+客户端会回退到 `initialize` 握手。`command` 和 `url` 只能二选一。
 
 ### 评测
 
@@ -320,7 +335,7 @@ PySide6 约 350MB，仅运行命令行时无需安装。
 
 | 部分 | 数量 | 命令 |
 |---|---|---|
-| Python 测试 | 448 条 | `pytest`（无需 API key） |
+| Python 测试 | 454 条 | `pytest`（无需 API key） |
 | 前端逻辑测试 | 84 条 | `npm --prefix web test` |
 | 界面链路检查 | 94 项 | `node web/uicheck.mjs` |
 | CI | 5 个作业：Python 3.11 / 3.12 / Windows / 打包 / 前端 | `.github/workflows/ci.yml` |
@@ -452,7 +467,7 @@ src/minicode/
   service/         FastAPI 服务与存储（内存 + Redis）
 web/               前端（TypeScript + Vite，构建产物提交至 service/web/）
 eval/              沙箱任务集、判定器、对照实验脚本与原始记录
-tests/             448 条 Python 测试与 fixture MCP server
+tests/             454 条 Python 测试与 fixture MCP server
 docs/              决策记录、MCP 配置示例、界面截图
 tools/             开发辅助脚本（store 清理、并发压测）
 ```

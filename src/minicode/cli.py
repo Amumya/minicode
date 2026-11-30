@@ -521,7 +521,7 @@ def cmd_mcp(args) -> int:
 
     if not configs:
         print(f"没有 MCP 配置（找的是 {args.config or workspace / '.minicode' / 'mcp.json'}）")
-        print("格式见 README 的「MCP」一节：servers 数组，每项要有 name/command，")
+        print("格式见 README 的「MCP」一节：servers 数组，每项要有 name + command 或 url，")
         print("并且 enabled=true + allow=[...] 才会真的挂上。")
         return 1
 
