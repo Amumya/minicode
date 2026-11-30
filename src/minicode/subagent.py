@@ -76,6 +76,7 @@ def run_subagent(
         base_url=settings.base_url,
         model=settings.model,
         max_steps=max_steps,
+        provider=settings.provider,
     )
     recorder = Recorder()
 

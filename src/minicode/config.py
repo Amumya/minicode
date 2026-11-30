@@ -37,6 +37,8 @@ class Settings:
     model: str = DEFAULT_MODEL
     max_steps: int = 0
     max_tokens: int = 8192
+    # 默认仍走 Anthropic 协议；OpenAI 兼容实现只是示例，不启用。
+    provider: str = "anthropic"
 
     @classmethod
     def from_env(cls, env_file: Path | None = None) -> "Settings":
@@ -48,6 +50,7 @@ class Settings:
             model=os.environ.get("DEEPSEEK_MODEL", DEFAULT_MODEL),
             max_steps=int(os.environ.get("MAX_STEPS", "0")),
             max_tokens=int(os.environ.get("MAX_OUTPUT_TOKENS", "8192")),
+            provider=os.environ.get("MINICODE_PROVIDER", "anthropic"),
         )
 
     def require_key(self) -> str:

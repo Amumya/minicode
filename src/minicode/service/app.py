@@ -237,9 +237,9 @@ def create_app(
     def _factory(settings_obj: Settings):
         if provider_factory is not None:
             return provider_factory(settings_obj)
-        from minicode.provider import AnthropicProvider
+        from minicode.provider import build_provider
 
-        return AnthropicProvider(settings_obj)
+        return build_provider(settings_obj)
 
     def _emit(state: RunState, cs: asyncio.Event, ev: Event, loop_ref) -> None:
         # event_count 一律由 store.append_event 维护 —— 之前这里又 +=1，
@@ -476,6 +476,7 @@ def create_app(
             model=model or base.model,
             max_steps=max_steps if max_steps is not None else base.max_steps,
             max_tokens=base.max_tokens,
+              provider=base.provider,
         )
 
     @app.get("/healthz")

@@ -123,13 +123,14 @@ def _resolve_settings(args, workspace: Path) -> Settings:
         model=args.model or base.model,
         max_steps=args.max_steps or base.max_steps,
         max_tokens=base.max_tokens,
+        provider=base.provider,
     )
 
 
 def _default_provider_factory(settings: Settings):
-    from minicode.provider import AnthropicProvider
+    from minicode.provider import build_provider
 
-    return AnthropicProvider(settings)
+    return build_provider(settings)
 
 
 def cmd_run(args, provider_factory=None) -> int:

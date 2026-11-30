@@ -194,6 +194,7 @@ class TeamManager:
             model=definition.get("model") or self.settings.model,
             max_steps=max_steps,
             max_tokens=self.settings.max_tokens,
+            provider=self.settings.provider,
         )
         self.emit("team_status", member=name, role=role, status="working")
         try:
