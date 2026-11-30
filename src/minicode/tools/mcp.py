@@ -31,6 +31,16 @@ from minicode.tools.base import ToolResult
 MCP_PREFIX = "mcp__"
 
 
+def allowed_tools(config: ServerConfig, names: list[str]) -> tuple[list[str], list[str]]:
+    """按 allow 选工具；allow 里的 "*" 表示放行该 server 全部工具。"""
+    if "*" in config.allow:
+        return list(names), []
+    return (
+        [name for name in config.allow if name in names],
+        [name for name in config.allow if name not in names],
+    )
+
+
 def tool_name(server: str, tool: str) -> str:
     return f"{MCP_PREFIX}{server}__{tool}"
 
@@ -65,7 +75,7 @@ class McpTool:
     def run(self, args: dict, cwd: Path) -> ToolResult:
         started = time.perf_counter()
         # 2) 适配层再查一次白名单
-        if self.tool not in self.allowed:
+        if "*" not in self.allowed and self.tool not in self.allowed:
             return ToolResult(
                 f"[denied: mcp_allowlist] 工具 {self.tool} 不在 server {self.server} 的 allow 列表里",
                 exit_code=1,
@@ -127,14 +137,17 @@ class McpSession:
                 continue
 
             by_name = {str(t.get("name", "")): t for t in raw_tools if isinstance(t, dict)}
-            allowed_present = [name for name in config.allow if name in by_name]
-            missing = [name for name in config.allow if name not in by_name]
+            allowed_present, missing = allowed_tools(config, list(by_name))
+            if "*" in config.allow:
+                self.report["warnings"].append(
+                    f"server {config.name} 使用 allow=[\"*\"]，会放行该 server 的全部工具"
+                )
             for name in missing:
                 self.report["warnings"].append(
                     f"server {config.name} 的 allow 里列了 {name}，但 server 没有这个工具"
                 )
             for name in allowed_present:
-                self.tools.append(McpTool(client, by_name[name], config.allow))
+                self.tools.append(McpTool(client, by_name[name], allowed_present))
             self.clients[config.name] = client
             self.report["servers"].append({
                 "server": config.name,
@@ -144,10 +157,12 @@ class McpSession:
                 "startup_ms": client.startup_ms,
                 "tools_total": len(raw_tools),
                 "tools_allowed": allowed_present,
-                "tools_not_allowed": [
-                    str(t.get("name", "")) for t in raw_tools
-                    if isinstance(t, dict) and str(t.get("name", "")) not in config.allow
-                ],
+                "tools_not_allowed": (
+                    [] if "*" in config.allow else [
+                        str(t.get("name", "")) for t in raw_tools
+                        if isinstance(t, dict) and str(t.get("name", "")) not in config.allow
+                    ]
+                ),
             })
         return self
 

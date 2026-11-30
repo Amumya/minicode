@@ -9,6 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from minicode.mcp import McpClient, McpError, ServerConfig, load_servers
+from minicode.tools.mcp import McpSession
 
 
 class RemoteState:
@@ -206,3 +207,20 @@ def test_remote_config_rejects_command_and_url(tmp_path):
     }]}), encoding="utf-8")
     with pytest.raises(McpError):
         load_servers(tmp_path)
+
+
+def test_allow_star_registers_all_remote_tools(remote_server, tmp_path):
+    state, url = remote_server
+    session = McpSession().connect(
+        [ServerConfig(name="remote", url=url, enabled=True, allow=["*"], timeout=3)],
+        tmp_path,
+    )
+    try:
+        assert [tool.tool for tool in session.tools] == ["echo"]
+        assert session.report["servers"][0]["tools_not_allowed"] == []
+        assert any("allow=[\"*\"]" in w for w in session.report["warnings"])
+        result = session.tools[0].run({"text": "x"}, tmp_path)
+        assert result.exit_code == 0
+        assert "remote-ok" in result.content
+    finally:
+        session.close()
