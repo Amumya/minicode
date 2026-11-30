@@ -458,7 +458,7 @@ src/minicode/
   events.py        结构化事件记录，指标从事件计算
   compact.py       上下文压缩（大输出落盘、旧结果截断、消息整对裁剪）
   memory.py        跨 run 长期记忆（JSONL + 相关度选择）
-  mcp.py           MCP 客户端（双协议版本，stdio）
+  mcp.py           MCP 客户端（双协议版本，stdio / Streamable HTTP）
   tasks.py         任务图（依赖、认领、解锁；服务端按会话隔离，CLI 仍为 workspace 级）
   subagent.py      子代理（上下文隔离）
   skills.py        技能目录与按需加载
@@ -474,7 +474,7 @@ tools/             开发辅助脚本（store 清理、并发压测）
 
 ## 已知限制
 
-- MCP 仅实现 stdio 与 tools；HTTP 传输、resources/prompts/sampling 与 MRTR 尚未实现。
+- MCP 已支持 stdio 与 Streamable HTTP，但只实现 tools；resources / prompts / sampling、旧版 HTTP+SSE GET 传输与 MRTR 尚未实现。
 - 不支持多 MCP server 并行执行与自动重启。
 - 服务端没有完整鉴权体系，仅适用于本机或受信网络，不应直接暴露到公网。
 - 单机多进程同时写同一工作区未加锁。
@@ -482,7 +482,7 @@ tools/             开发辅助脚本（store 清理、并发压测）
 
 ## 评测与记录
 
-决策记录与实验数据见 [docs/取舍与证据.md](docs/取舍与证据.md)，共 86 条。
+决策记录与实验数据见 [docs/取舍与证据.md](docs/取舍与证据.md)，共 115 条。
 MCP 配置示例见 [docs/mcp.example.json](docs/mcp.example.json)。
 README 中的数字均可在决策记录或 `eval/runs/` 中找到出处。
 
