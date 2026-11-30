@@ -1,6 +1,16 @@
 {
+  "_comment": "minicode MCP 配置示例。标准 JSON 不能写 // 或 # 注释；_comment / _required 是普通字段，加载器会忽略。",
+  "_required": {
+    "servers": "顶层 servers 数组必填",
+    "servers[].name": "必填，同一配置内唯一",
+    "servers[].command": "stdio server 必填；与 url 二选一",
+    "servers[].url": "远端 server 必填；与 command 二选一，必须是 http(s) 地址",
+    "servers[].enabled": "要连接必须为 true；默认 false",
+    "servers[].allow": "要注册工具必须写；空数组表示一个都不放行，[\"*\"] 表示全部放行"
+  },
   "servers": [
     {
+      "_comment": "stdio 方式：command + args 启动本地 server；args/env/cwd 仅 stdio 可用。",
       "name": "filesystem",
       "command": "npx",
       "args": [
@@ -16,18 +26,7 @@
       "timeout": 30
     },
     {
-      "name": "fixture",
-      "command": ".venv\\Scripts\\python.exe",
-      "args": [
-        "tests/fixtures/mcp_echo_server.py"
-      ],
-      "enabled": true,
-      "allow": [
-        "echo",
-        "add"
-      ]
-    },
-    {
+      "_comment": "远端 Streamable HTTP：url + 可选 headers；token 建议通过可信配置或环境变量提供，不要提交到仓库。",
       "name": "remote-demo",
       "url": "https://example.com/mcp",
       "headers": {
@@ -39,7 +38,5 @@
       ],
       "timeout": 30
     }
-
-
   ]
 }
