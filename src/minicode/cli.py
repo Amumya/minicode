@@ -510,7 +510,7 @@ def cmd_mcp(args) -> int:
     故意不跑模型：这一步是排查配置问题用的，不该花 API 费用。
     """
     from minicode.mcp import McpClient, McpError, load_servers
-    from minicode.tools.mcp import schema_stats
+    from minicode.tools.mcp import allowed_tools, schema_stats
 
     workspace = Path(args.workspace or Path.cwd()).resolve()
     try:
@@ -532,7 +532,7 @@ def cmd_mcp(args) -> int:
         print(f"\n[{config.name}]  {config.describe()}")
         print(f"  enabled={config.enabled}  allow={', '.join(config.allow) or '(空)'}")
         if not config.enabled:
-            print("  → 跳过（默认不启用，要在配置里写 enabled: true）")
+            print("  [skip] 跳过（默认不启用，要在配置里写 enabled: true）")
             continue
         client = McpClient(config, cwd=workspace)
         try:
@@ -540,24 +540,27 @@ def cmd_mcp(args) -> int:
             tools = client.list_tools()
         except McpError as exc:
             failed += 1
-            print(f"  ✗ 连接失败：{exc}")
+            print(f"  [fail] 连接失败：{exc}")
             client.close()
             continue
         connected.append(client)
         by_name = {str(t.get("name", "")): t for t in tools if isinstance(t, dict)}
-        allowed = [name for name in config.allow if name in by_name]
-        missing = [name for name in config.allow if name not in by_name]
-        blocked = [name for name in by_name if name not in config.allow]
+        allowed, missing = allowed_tools(config, list(by_name))
+        blocked = [] if "*" in config.allow else [
+            name for name in by_name if name not in config.allow
+        ]
         stats = schema_stats([by_name[name] for name in allowed])
-        print(f"  ✓ 模式={client.mode}  协议={client.protocol_version}  启动={client.startup_ms}ms")
+        if "*" in config.allow:
+            print("  [warn] allow=[\"*\"]：会放行该 server 注册的全部工具，只对可信 server 使用")
+        print(f"  [ok] 模式={client.mode}  协议={client.protocol_version}  启动={client.startup_ms}ms")
         print(f"  工具 {len(tools)} 个，允许 {len(allowed)} 个：{', '.join(allowed) or '(空)'}")
         if blocked:
             print(f"  未允许（默认拒绝）：{', '.join(blocked)}")
         if missing:
-            print(f"  ⚠ allow 里这些工具 server 没有：{', '.join(missing)}")
-        print(f"  允许工具的 schema：{stats['chars']} 字符 ≈ {stats['est_tokens']} tokens/轮")
+            print(f"  [warn] allow 里这些工具 server 没有：{', '.join(missing)}")
+        print(f"  允许工具的 schema：{stats['chars']} 字符 ~= {stats['est_tokens']} tokens/轮")
         if not allowed:
-            print("  ⚠ 一个工具都没允许 —— 模型看不到任何工具")
+            print("  [warn] 一个工具都没允许，模型看不到任何工具")
 
     for client in connected:
         client.close()

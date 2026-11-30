@@ -38,18 +38,8 @@
         "search"
       ],
       "timeout": 30
-    },
-    {
-      "name":"github",
-      "url": "https://api.githubcopilot.com/mcp/",
-      "headers": {
-        "Authorization": "Bearer YOUR_GITHUB_PAT"
-      },
-      "enabled": true,
-      "allow": [
-          "*"
-      ]
     }
+
 
   ]
 }

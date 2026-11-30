@@ -411,7 +411,7 @@ class McpClient:
 
     # ---------------------------------------------------------------- HTTP 传输
 
-    def _http_headers(self) -> dict[str, str]:
+    def _http_headers(self, message: dict | None = None) -> dict[str, str]:
         headers = {
             "Content-Type": "application/json",
             "Accept": "application/json, text/event-stream",
@@ -422,13 +422,22 @@ class McpClient:
             headers["Mcp-Session-Id"] = self._session_id
         if self.protocol_version:
             headers["MCP-Protocol-Version"] = self.protocol_version
+        method = (message or {}).get("method")
+        if method:
+            # GitHub 等远端实现要求把 JSON-RPC method 也放进协议头。
+            if method != "initialize":
+                headers["Mcp-Method"] = str(method)
+            if method == "tools/call":
+                name = ((message or {}).get("params") or {}).get("name")
+                if name:
+                    headers["Mcp-Name"] = str(name)
         return headers
 
     def _http_request(self, message: dict, timeout: float | None = None) -> dict | None:
         """向远端 MCP 发一个 JSON-RPC 请求，处理 JSON / SSE 两种响应。"""
         request_id = message.get("id")
         body = json.dumps(message, ensure_ascii=False).encode("utf-8")
-        headers = self._http_headers()
+        headers = self._http_headers(message)
         if message.get("method") == "initialize":
             # initialize 本身就是协商版本，不能提前声明新版协议头。
             headers.pop("MCP-Protocol-Version", None)
@@ -571,6 +580,8 @@ class McpClient:
     def _legacy_handshake(self, preferred: list[str]) -> bool:
         candidates = list(dict.fromkeys([*preferred, *LEGACY_VERSIONS]))
         errors: list[str] = []
+        # 关键：initialize 不能携带现代 _meta；先切到 legacy 再发请求。
+        self.mode = "legacy"
         for version in candidates:
             try:
                 result = self._request(
@@ -597,6 +608,7 @@ class McpClient:
                 pass
             self._tools_cache = []
             return True
+        self.mode = "modern"
         self._legacy_errors = errors
         return False
 

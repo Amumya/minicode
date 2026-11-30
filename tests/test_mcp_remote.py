@@ -50,6 +50,17 @@ def make_handler(state: RemoteState):
             if state.mode == "error":
                 self._send(401, {"error": "unauthorized"}, extra=extra)
                 return
+            # 模拟 GitHub：非 initialize 的请求必须带协议头
+            if method != "initialize" and self.headers.get("Mcp-Method") != method:
+                self._send(200, {"jsonrpc": "2.0", "id": request_id,
+                                 "error": {"code": -32020,
+                                           "message": "missing Mcp-Method header"}}, extra=extra)
+                return
+            if method == "tools/call" and not self.headers.get("Mcp-Name"):
+                self._send(200, {"jsonrpc": "2.0", "id": request_id,
+                                 "error": {"code": -32020,
+                                           "message": "missing Mcp-Name header"}}, extra=extra)
+                return
 
             if request_id is None:
                 self._send(202, None, extra=extra)
