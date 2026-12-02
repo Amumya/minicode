@@ -538,8 +538,9 @@ def create_app(
     @app.get("/memory")
     def list_memory(workspace: str | None = None, limit: int = 50) -> dict:
         """读某个工作区的长期记忆（界面右栏用）。"""
-        ws = _resolve_workspace(workspace).resolve()
-        store = MemoryStore(ws / ".minicode" / "memory.jsonl")
+        path = _memory_path(workspace)
+        ws = path.parent.parent.resolve()
+        store = MemoryStore(path)
         entries = store.entries()
         entries.sort(key=lambda e: e.created_at, reverse=True)
         picked = entries[: max(0, min(limit, 200))]
@@ -552,8 +553,7 @@ def create_app(
     @app.delete("/memory/{entry_id}")
     def delete_memory(entry_id: str, workspace: str | None = None) -> dict:
         """删一条记忆（记错了/过时了要能清）。"""
-        ws = _resolve_workspace(workspace).resolve()
-        store = MemoryStore(ws / ".minicode" / "memory.jsonl")
+        store = MemoryStore(_memory_path(workspace))
         if not store.forget(entry_id):
             raise HTTPException(404, "没有这条记忆")
         return {"id": entry_id, "deleted": True}
