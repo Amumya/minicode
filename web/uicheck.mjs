@@ -236,6 +236,23 @@ check("切到编队视图", doc.querySelector("#viewTeam").classList.contains("a
 doc.querySelector("#viewChat").click();
 await sleep(100);
 
+// ---------------------------------------------------------------- 记忆视图
+check("导航栏有「记忆」切换", !!doc.querySelector("#viewMemory"));
+doc.querySelector("#viewMemory").click();
+await sleep(200);
+check("切到记忆视图", doc.querySelector("#viewMemory").classList.contains("active") &&
+  doc.querySelector("#chat").classList.contains("memory-view"));
+check("记忆视图列出当前工作区条目",
+  doc.querySelectorAll("#chat .memory-entry").length === 2 &&
+  (doc.querySelector("#chat")?.textContent ?? "").includes("测试要用 .venv 里的 python"));
+check("记忆条目展示标签与时间",
+  (doc.querySelector("#chat .memory-tag")?.textContent ?? "") === "环境" &&
+  !!doc.querySelector("#chat .memory-time")?.textContent);
+check("切到记忆视图会读取 /memory",
+  requests.some((r) => r.url.startsWith("/memory")));
+doc.querySelector("#viewChat").click();
+await sleep(100);
+
 // ---------------------------------------------------------------- 打开历史会话
 doc.querySelector("#conversations .conv").click();
 await sleep(150);

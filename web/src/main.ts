@@ -15,6 +15,7 @@ import {
   setAccessToken,
   subscribeRun,
   type Conversation,
+  type MemoryEntry,
   type RunRow,
   type Workspace,
 } from "./api.ts";
@@ -138,6 +139,7 @@ const main = {
   viewChat: el<HTMLButtonElement>("viewChat"),
   viewTrajectory: el<HTMLButtonElement>("viewTrajectory"),
   viewTeam: el<HTMLButtonElement>("viewTeam"),
+  viewMemory: el<HTMLButtonElement>("viewMemory"),
 };
 
 /* ------------------------------------------------------------------ 展开状态 */
@@ -187,7 +189,7 @@ function detailsBlock(
 
 /* ------------------------------------------------------------------ 状态 */
 
-type ViewMode = "chat" | "trajectory" | "team";
+type ViewMode = "chat" | "trajectory" | "team" | "memory";
 
 let workspaces: Workspace[] = [];
 let conversations: Conversation[] = [];
@@ -201,6 +203,10 @@ let closeStream: (() => void) | null = null;
 let renderQueued = false;
 let viewMode: ViewMode = "chat";
 let liveStatusText = "";
+let memoryEntries: MemoryEntry[] = [];
+let memoryWorkspace = "";
+let memoryLoading = false;
+let memoryError = "";
 
 function currentConversation(): Conversation | null {
   return conversations.find((c) => c.root_id === conversationRoot) ?? null;
@@ -1186,13 +1192,98 @@ function updateTopbarUsage(): void {
   main.usage.textContent = total.steps ? formatUsage(total) : "";
 }
 
+function memoryTime(seconds: number): string {
+  if (!seconds) return "";
+  return new Date(seconds * 1000).toLocaleString("zh-CN", {
+    month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
+  });
+}
+
+async function refreshMemory(): Promise<void> {
+  const workspace = selectedWorkspace();
+  memoryLoading = true;
+  memoryError = "";
+  renderMemory();
+  try {
+    const data = await api.memory(workspace || undefined);
+    memoryEntries = data.entries;
+    memoryWorkspace = data.workspace;
+  } catch (exc) {
+    memoryError = exc instanceof Error ? exc.message : String(exc);
+  } finally {
+    memoryLoading = false;
+    if (viewMode === "memory") renderMemory();
+  }
+}
+
+async function deleteMemoryEntry(entryId: string): Promise<void> {
+  if (!window.confirm("删除这条长期记忆？删除后模型不会再在后续任务里看到它。")) return;
+  try {
+    await api.deleteMemory(entryId, memoryWorkspace || selectedWorkspace());
+    setStatus("记忆已删除", "ok");
+    await refreshMemory();
+  } catch (exc) {
+    setStatus(`删除失败：${exc instanceof Error ? exc.message : String(exc)}`, "error");
+  }
+}
+
+function renderMemory(): void {
+  main.chat.className = "chat memory-view";
+  main.chat.replaceChildren();
+
+  const page = h("section", { class: "memory-page" });
+  const head = h("div", { class: "memory-head" });
+  const title = h("div", {});
+  title.append(h("h2", {}, "长期记忆"));
+  title.append(h("p", { class: "muted" },
+    memoryWorkspace ? `工作区：${memoryWorkspace}` : "当前工作区的长期记忆"));
+  const refresh = h("button", { class: "link memory-refresh", type: "button" }, "刷新");
+  refresh.addEventListener("click", () => void refreshMemory());
+  head.append(title, refresh);
+  page.append(head);
+
+  if (memoryError) {
+    page.append(h("p", { class: "error memory-empty" }, `读取失败：${memoryError}`));
+  } else if (memoryLoading && memoryEntries.length === 0) {
+    page.append(h("p", { class: "muted memory-empty" }, "加载中…"));
+  } else if (memoryEntries.length === 0) {
+    page.append(h("p", { class: "muted memory-empty" },
+      "还没有长期记忆。运行任务时勾选“记忆”，模型可以用 remember 写入。"));
+  } else {
+    const count = h("p", { class: "muted memory-count" }, `共 ${memoryEntries.length} 条`);
+    page.append(count);
+    const list = h("ul", { class: "memory-list" });
+    for (const entry of memoryEntries) {
+      const item = h("li", { class: "memory-entry" });
+      const mainLine = h("div", { class: "memory-entry-main" });
+      mainLine.append(h("div", { class: "memory-text" }, entry.text));
+      const meta = h("div", { class: "memory-meta" });
+      if (entry.tags.length > 0) {
+        const tags = h("span", { class: "memory-tags" });
+        for (const tag of entry.tags) tags.append(h("span", { class: "memory-tag" }, tag));
+        meta.append(tags);
+      }
+      meta.append(h("span", { class: "memory-time muted" }, memoryTime(entry.created_at)));
+      mainLine.append(meta);
+      const del = h("button", { class: "link memory-delete", title: "删除这条记忆" }, "删除");
+      del.addEventListener("click", () => void deleteMemoryEntry(entry.id));
+      item.append(mainLine, del);
+      list.append(item);
+    }
+    page.append(list);
+  }
+  main.chat.append(page);
+}
+
 function renderViewTabs(): void {
   main.viewChat.classList.toggle("active", viewMode === "chat");
   main.viewTrajectory.classList.toggle("active", viewMode === "trajectory");
   main.viewTeam.classList.toggle("active", viewMode === "team");
+  main.viewMemory.classList.toggle("active", viewMode === "memory");
   main.viewChat.setAttribute("aria-selected", String(viewMode === "chat"));
   main.viewTrajectory.setAttribute("aria-selected", String(viewMode === "trajectory"));
   main.viewTeam.setAttribute("aria-selected", String(viewMode === "team"));
+  main.viewMemory.setAttribute("aria-selected", String(viewMode === "memory"));
 }
 
 function setView(mode: ViewMode): void {
@@ -1200,6 +1291,7 @@ function setView(mode: ViewMode): void {
   if (mode === "trajectory") trajFollowTail = true;
   remember(VIEW_KEY, mode);
   render();
+  if (mode === "memory") void refreshMemory();
 }
 
   function renderComposer(): void {
@@ -1286,6 +1378,7 @@ function render(): void {
     renderConversations();
     if (viewMode === "chat") renderChat();
     else if (viewMode === "team") renderTeam();
+    else if (viewMode === "memory") renderMemory();
     else renderTrajectory();
   });
 }
@@ -1617,13 +1710,17 @@ async function init(): Promise<void> {
     ? "trajectory"
     : fromQuery === "team"
       ? "team"
-      : fromQuery === "chat"
-        ? "chat"
-        : savedView === "trajectory"
-          ? "trajectory"
-          : savedView === "team"
-            ? "team"
-            : "chat";
+      : fromQuery === "memory"
+        ? "memory"
+        : fromQuery === "chat"
+          ? "chat"
+          : savedView === "trajectory"
+            ? "trajectory"
+            : savedView === "team"
+              ? "team"
+              : savedView === "memory"
+                ? "memory"
+                : "chat";
 
   try {
     const health = await api.health();
@@ -1643,6 +1740,7 @@ async function init(): Promise<void> {
   );
   if (target) await openConversation(target, { silent: true });
   else render();
+  if (viewMode === "memory") void refreshMemory();
 }
 
 main.submit.addEventListener("click", () => void submit());
@@ -1670,9 +1768,13 @@ sidebar.refresh.addEventListener("click", () => {
 sidebar.workspace.addEventListener("change", () => {
   sidebar.custom.value = "";
   remember(LAST_WORKSPACE_KEY, sidebar.workspace.value);
+  if (viewMode === "memory") void refreshMemory();
 });
 sidebar.custom.addEventListener("input", () => {
   if (sidebar.custom.value.trim()) remember(LAST_WORKSPACE_KEY, sidebar.custom.value.trim());
+});
+sidebar.custom.addEventListener("change", () => {
+  if (viewMode === "memory") void refreshMemory();
 });
 for (const example of document.querySelectorAll<HTMLButtonElement>(".example")) {
   example.addEventListener("click", () => {
@@ -1683,6 +1785,7 @@ for (const example of document.querySelectorAll<HTMLButtonElement>(".example")) 
 main.viewChat.addEventListener("click", () => setView("chat"));
 main.viewTrajectory.addEventListener("click", () => setView("trajectory"));
 main.viewTeam.addEventListener("click", () => setView("team"));
+main.viewMemory.addEventListener("click", () => setView("memory"));
 
 // 轨迹视图的"自动追踪最后一行"：跟丢是因为用户自己往上翻了，回到底部再恢复。
 main.chat.addEventListener("scroll", () => {

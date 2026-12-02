@@ -20,7 +20,7 @@ minicode 是一个**从零实现的多功能 Coding Agent**：工具调用内核
 | 产品层 | FastAPI + SSE + Redis/内存双存储 + PySide6/Edge 桌面端 | `service/` / `web/` / `app_shell.py` |
 | 评测与工程 | 隐藏测试评测、A/B 实验、455 条 Python + 84 条前端测试、CI 五作业 | `eval/` / `tests/` / `.github/` |
 
-当前包含 **455 条 Python 测试、84 条前端测试和 94 项界面链路检查**，CI 五个作业全部通过。
+当前包含 **455 条 Python 测试、84 条前端测试和 99 项界面链路检查**，CI 五个作业全部通过。
 项目对“权限判定、上下文压缩、多代理、中断恢复”等关键结论都保留了可复现实验记录（`eval/runs/`
 与 `docs/取舍与证据.md`）。每一层都能单独读、单独改、单独验证，也可以按层拆走复用。
 
@@ -360,7 +360,7 @@ PySide6 约 350MB，仅运行命令行时无需安装。
 |---|---|---|
 | Python 测试 | 455 条 | `pytest`（无需 API key） |
 | 前端逻辑测试 | 84 条 | `npm --prefix web test` |
-| 界面链路检查 | 94 项 | `node web/uicheck.mjs` |
+| 界面链路检查 | 99 项 | `node web/uicheck.mjs` |
 | CI | 5 个作业：Python 3.11 / 3.12 / Windows / 打包 / 前端 | `.github/workflows/ci.yml` |
 
 运行环境：Python 3.11+，本地开发使用 3.12；Node.js 仅用于前端开发与构建。
@@ -392,7 +392,7 @@ curl.exe -sN http://127.0.0.1:8765/runs/<run_id>/events
 每条 `data` 为 JSON，`assistant_delta` 为流式文本增量。
 
 浏览器访问 `http://127.0.0.1:8765/` 即为界面。文件工具、计划、技能、压缩、任务图和
-记忆默认启用；前端固定使用 `max_steps=0`（不设步数上限），不提供步数修改入口。
+记忆默认启用；顶栏的「记忆」视图可以查看/删除当前工作区的长期记忆；前端固定使用 `max_steps=0`（不设步数上限），不提供步数修改入口。
 CLI 与 HTTP API 仍可通过 `max_steps` 显式设置；子代理默认 64 步。
 
 默认工作区是 `<repo>/workspace`，可用 `--workspace` 或 `MINICODE_WORKSPACE` 覆盖。
@@ -505,7 +505,7 @@ tools/             开发辅助脚本（store 清理、并发压测）
 
 ## 评测与记录
 
-决策记录与实验数据见 [docs/取舍与证据.md](docs/取舍与证据.md)，共 115 条。
+决策记录与实验数据见 [docs/取舍与证据.md](docs/取舍与证据.md)，共 116 条。
 MCP 配置示例见 [docs/mcp.example.json](docs/mcp.example.json)。
 README 中的数字均可在决策记录或 `eval/runs/` 中找到出处。
 

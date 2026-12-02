@@ -124,6 +124,11 @@ export const api = {
     return request(`/memory${query}`);
   },
 
+  deleteMemory(entryId: string, workspace?: string): Promise<{ id: string; deleted: boolean }> {
+    const query = workspace ? `?workspace=${encodeURIComponent(workspace)}` : "";
+    return request(`/memory/${encodeURIComponent(entryId)}${query}`, { method: "DELETE" });
+  },
+
   runs(): Promise<{ runs: RunRow[] }> {
     return request("/runs");
   },
