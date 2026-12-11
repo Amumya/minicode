@@ -1506,6 +1506,116 @@ details.traj-raw-json > summary {
 }
 
 
+/* ---- 记忆视图 ---- */
+
+.chat.memory-view {
+  overflow-y: auto;
+}
+
+.memory-page {
+  width: min(920px, 100%);
+  margin: 0 auto;
+  padding: 28px 28px 80px;
+}
+
+.memory-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.memory-head h2 {
+  margin: 0 0 4px;
+  font-size: 18px;
+}
+
+.memory-head p {
+  margin: 0;
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.memory-refresh {
+  flex: none;
+}
+
+.memory-count {
+  margin: 16px 0 8px;
+  font-size: 12px;
+}
+
+.memory-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.memory-entry {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.memory-entry-main {
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.memory-entry .memory-text {
+  white-space: pre-wrap;
+}
+
+.memory-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+}
+
+.memory-entry .memory-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.memory-tag {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 10px;
+}
+
+.memory-time {
+  font-size: 11px;
+}
+
+.memory-delete {
+  flex: none;
+  color: var(--muted);
+}
+
+.memory-delete:hover {
+  color: var(--error);
+}
+
+.memory-empty {
+  margin: 24px 0;
+  font-size: 13px;
+}
+
 /* ---- 工具来源徽标（MCP） ---- */
 
 .tool-source {
