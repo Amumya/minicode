@@ -10,6 +10,7 @@
  */
 
 import "./styles.css";
+import "./polish.css";
 import {
   api,
   setAccessToken,
